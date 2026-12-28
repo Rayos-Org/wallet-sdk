@@ -21,7 +21,7 @@ const run = SPONSOR_SECRET ? describe : describe.skip;
 
 const NETWORK = 'Test SDF Network ; September 2015';
 const RPC_URL = 'https://soroban-testnet.stellar.org';
-const FACTORY = 'CCCAMWJOF7IYTVCU7SR6HFTNH5XRMDMWPYN464NY5BCKUPMUM64RZ5CH';
+const FACTORY = 'CCO7K4BCHDU2U2VBTHA3WWICUAWWO76SNJMFSVFT2GDRWOZ2RRIMATH7';
 
 /** A software authenticator that behaves exactly like Windows Hello / Face ID would. */
 async function softwareAuthenticator(credentialId: Uint8Array) {
