@@ -24,7 +24,7 @@ import type {
 } from './contracts/wallet-client.js';
 import { RelayClient } from './relay/client.js';
 import type { RelayInfo, SubmitTransactionResponse } from './relay/types.js';
-import { WalletError } from './contracts/errors.js';
+import { WalletError, PolicyError, SdkError, parseSorobanError } from './contracts/errors.js';
 
 export interface WalletSdkConfig {
   networkPassphrase: string;
@@ -155,6 +155,11 @@ export class WalletSdk {
     };
   }
 
+  /** Read the PolicyContract address bound to this wallet on-chain. */
+  public getPolicy(walletAddress: string): Promise<string | null> {
+    return this.wallet.getPolicy(walletAddress);
+  }
+
   public getBalance(address: string, asset?: Asset): Promise<bigint> {
     return this.wallet.getBalance(address, asset);
   }
@@ -242,6 +247,89 @@ export class WalletSdk {
   }
 
   /**
+   * Remove a token's configured spend limit from the wallet's policy contract.
+   */
+  public async removeSpendLimit(params: {
+    walletAddress: string;
+    tokenAddress: string;
+    credentialId: string;
+    policyContractId?: string;
+  }): Promise<SubmitTransactionResponse> {
+    const policyId = params.policyContractId ?? this.policyContractId;
+    if (!policyId) throw new WalletError('Policy contract ID not configured', 'CONFIG_ERROR');
+    return this.invokeWithPasskey({
+      walletAddress: params.walletAddress,
+      contractId: policyId,
+      method: 'remove_spend_limit',
+      args: [
+        new Address(params.walletAddress).toScVal(),
+        new Address(params.tokenAddress).toScVal(),
+      ],
+      credentialId: params.credentialId,
+    });
+  }
+
+  /**
+   * Enable or disable per-wallet allow-list enforcement on the policy contract.
+   */
+  public async setAllowListEnabled(params: {
+    walletAddress: string;
+    enabled: boolean;
+    credentialId: string;
+    policyContractId?: string;
+  }): Promise<SubmitTransactionResponse> {
+    const policyId = params.policyContractId ?? this.policyContractId;
+    if (!policyId) throw new WalletError('Policy contract ID not configured', 'CONFIG_ERROR');
+    return this.invokeWithPasskey({
+      walletAddress: params.walletAddress,
+      contractId: policyId,
+      method: 'set_allow_list_enabled',
+      args: [
+        new Address(params.walletAddress).toScVal(),
+        nativeToScVal(params.enabled, { type: 'bool' }),
+      ],
+      credentialId: params.credentialId,
+    });
+  }
+
+  /**
+   * Add or remove a contract from the wallet's on-chain allow-list.
+   */
+  public async setAllowList(params: {
+    walletAddress: string;
+    targetAddress: string;
+    allowed: boolean;
+    credentialId: string;
+    policyContractId?: string;
+  }): Promise<SubmitTransactionResponse> {
+    const policyId = params.policyContractId ?? this.policyContractId;
+    if (!policyId) throw new WalletError('Policy contract ID not configured', 'CONFIG_ERROR');
+    return this.invokeWithPasskey({
+      walletAddress: params.walletAddress,
+      contractId: policyId,
+      method: 'set_allow_list',
+      args: [
+        new Address(params.walletAddress).toScVal(),
+        new Address(params.targetAddress).toScVal(),
+        nativeToScVal(params.allowed, { type: 'bool' }),
+      ],
+      credentialId: params.credentialId,
+    });
+  }
+
+  public isAllowListEnabled(walletAddress: string, policyContractId?: string): Promise<boolean> {
+    return this.wallet.isAllowListEnabled(walletAddress, policyContractId ?? this.policyContractId);
+  }
+
+  public isAllowListed(
+    walletAddress: string,
+    targetAddress: string,
+    policyContractId?: string
+  ): Promise<boolean> {
+    return this.wallet.isAllowListed(walletAddress, targetAddress, policyContractId ?? this.policyContractId);
+  }
+
+  /**
    * Add a recovery guardian to the wallet's policy contract.
    */
   public async addGuardian(params: {
@@ -296,6 +384,27 @@ export class WalletSdk {
     policyContractId?: string
   ): Promise<boolean> {
     return this.wallet.isGuardian(walletAddress, guardianAddress, policyContractId ?? this.policyContractId);
+  }
+
+  /**
+   * List all recovery guardian addresses configured on-chain for a wallet.
+   */
+  public getGuardians(walletAddress: string, policyContractId?: string): Promise<string[]> {
+    return this.wallet.getGuardians(walletAddress, policyContractId ?? this.policyContractId);
+  }
+
+  /**
+   * Read the configured recovery threshold for a wallet.
+   */
+  public getRecoveryThreshold(walletAddress: string, policyContractId?: string): Promise<number> {
+    return this.wallet.getRecoveryThreshold(walletAddress, policyContractId ?? this.policyContractId);
+  }
+
+  /**
+   * Read the configured recovery timelock (seconds) for a wallet.
+   */
+  public getRecoveryTimelock(walletAddress: string, policyContractId?: string): Promise<bigint> {
+    return this.wallet.getRecoveryTimelock(walletAddress, policyContractId ?? this.policyContractId);
   }
 
   /**
@@ -490,7 +599,7 @@ export class WalletSdk {
   }
 }
 
-export { WalletClient, RelayClient, WalletError, TESTNET_NATIVE_SAC };
+export { WalletClient, RelayClient, WalletError, PolicyError, SdkError, parseSorobanError, TESTNET_NATIVE_SAC };
 export * from './passkey/encoding.js';
 export type {
   Asset,

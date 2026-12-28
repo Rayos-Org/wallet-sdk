@@ -14,7 +14,7 @@ import {
   scValToNative,
   xdr,
 } from '@stellar/stellar-sdk';
-import { WalletError } from './errors.js';
+import { WalletError, parseSorobanError } from './errors.js';
 import type { PasskeyProvider } from '../passkey/types.js';
 import { base64urlDecode, base64urlEncode, derSignatureToRaw, hexEncode } from '../passkey/encoding.js';
 
@@ -86,7 +86,7 @@ export interface WalletClientConfig {
 }
 
 /**
- * Talks to the GuardianWallet / Factory contracts and the native token SAC
+ * Talks to the GuardianWallet / Factory / Policy contracts and the native token SAC
  * directly over Soroban RPC. Everything here is real network I/O.
  */
 export class WalletClient {
@@ -104,9 +104,31 @@ export class WalletClient {
     this.server = new rpc.Server(config.rpcUrl, { allowHttp: config.rpcUrl.startsWith('http://') });
   }
 
+  /**
+   * Fetch the latest ledger sequence safely, falling back to `getHealth().latestLedger`
+   * if `getLatestLedger()` encounters an XDR protocol-header decoding mismatch.
+   */
+  public async getLatestLedgerSequence(): Promise<number> {
+    try {
+      const latest = await this.server.getLatestLedger();
+      return latest.sequence;
+    } catch {
+      const health = await this.server.getHealth();
+      if (typeof health.latestLedger === 'number' && health.latestLedger > 0) {
+        return health.latestLedger;
+      }
+      throw new WalletError('Unable to determine latest ledger sequence from Soroban RPC', 'RPC_ERROR');
+    }
+  }
+
   /* ── reads ─────────────────────────────────────────────────────── */
 
-  private async simulateRaw(contractId: string, method: string, ...args: xdr.ScVal[]): Promise<xdr.ScVal> {
+  private async simulateRaw(
+    contractId: string,
+    method: string,
+    errorHint: 'wallet' | 'policy' = 'wallet',
+    ...args: xdr.ScVal[]
+  ): Promise<xdr.ScVal> {
     const contract = new Contract(contractId);
     const tx = new TransactionBuilder(new Account(SIMULATION_SOURCE, '0'), {
       fee: BASE_FEE,
@@ -118,7 +140,7 @@ export class WalletClient {
 
     const sim = await this.server.simulateTransaction(tx);
     if (rpc.Api.isSimulationError(sim)) {
-      throw new WalletError(`Simulation of ${method} failed: ${sim.error}`, 'SIMULATION_FAILED');
+      throw parseSorobanError(sim.error, errorHint);
     }
     if (!rpc.Api.isSimulationSuccess(sim) || !sim.result) {
       throw new WalletError(`Simulation of ${method} returned no result`, 'SIMULATION_FAILED');
@@ -126,19 +148,37 @@ export class WalletClient {
     return sim.result.retval;
   }
 
-  private async simulateRead<T>(contractId: string, method: string, ...args: xdr.ScVal[]): Promise<T> {
-    return scValToNative(await this.simulateRaw(contractId, method, ...args)) as T;
+  private async simulateRead<T>(
+    contractId: string,
+    method: string,
+    errorHint: 'wallet' | 'policy' = 'wallet',
+    ...args: xdr.ScVal[]
+  ): Promise<T> {
+    return scValToNative(await this.simulateRaw(contractId, method, errorHint, ...args)) as T;
   }
 
   /** Deterministic wallet address for a 32-byte salt (factory.predict_address). */
   public async predictAddress(saltBytes: Uint8Array): Promise<string> {
     if (saltBytes.length !== 32) throw new WalletError('Salt must be 32 bytes', 'INVALID_SALT');
-    return this.simulateRead<string>(this.factoryContractId, 'predict_address', xdr.ScVal.scvBytes(saltBytes));
+    return this.simulateRead<string>(this.factoryContractId, 'predict_address', 'wallet', xdr.ScVal.scvBytes(saltBytes));
+  }
+
+  /** Read the PolicyContract address bound to this wallet (wallet.get_policy). */
+  public async getPolicy(walletAddress: string): Promise<string | null> {
+    if (!StrKey.isValidContract(walletAddress)) throw new WalletError('Invalid wallet address', 'INVALID_ADDRESS');
+    try {
+      const retval = await this.simulateRaw(walletAddress, 'get_policy', 'wallet');
+      if (retval.type === 'scvVoid') return null;
+      const addr = scValToNative(retval);
+      return addr ? String(addr) : null;
+    } catch {
+      return null;
+    }
   }
 
   /** Signers registered in the wallet contract (get_signers): Map<credential_id bytes, public_key bytes>. */
   public async getSigners(walletAddress: string): Promise<Signer[]> {
-    const retval = await this.simulateRaw(walletAddress, 'get_signers');
+    const retval = await this.simulateRaw(walletAddress, 'get_signers', 'wallet');
     if (retval.type !== 'scvMap') throw new WalletError('get_signers returned a non-map value', 'UNEXPECTED_RESULT');
     return (retval.map ?? []).map((entry) => {
       if (entry.key.type !== 'scvBytes' || entry.val.type !== 'scvBytes') {
@@ -155,7 +195,7 @@ export class WalletClient {
   /** Token balance in stroops (SAC `balance`). Works for C… and G… addresses. */
   public async getBalance(address: string, asset?: Asset): Promise<bigint> {
     const token = asset?.contractId ?? this.nativeTokenContractId;
-    const bal = await this.simulateRead<bigint | number>(token, 'balance', new Address(address).toScVal());
+    const bal = await this.simulateRead<bigint | number>(token, 'balance', 'wallet', new Address(address).toScVal());
     return BigInt(bal);
   }
 
@@ -174,9 +214,8 @@ export class WalletClient {
    * (RPC retains roughly a week of history on testnet).
    */
   public async getRecentTransfers(address: string, limit = 25): Promise<Transfer[]> {
-    const latest = await this.server.getLatestLedger();
-    // Look back ~24h; RPC scans a bounded window per call, so page with the cursor.
-    const startLedger = Math.max(1, latest.sequence - 17_280);
+    const latestSeq = await this.getLatestLedgerSequence();
+    const startLedger = Math.max(1, latestSeq - 17_280);
     const addrScVal = new Address(address).toScVal().toXdr('base64');
     const transferTopic = xdr.ScVal.scvSymbol('transfer').toXdr('base64');
 
@@ -192,9 +231,8 @@ export class WalletClient {
             : await this.server.getEvents({ startLedger, filters, limit: 100 });
           events.push(...(res.events ?? []));
           if (!res.cursor || events.length >= limit * 4) break;
-          // cursor = "<toid>-<eventIndex>", toid = ledger << 32 | ...; stop at the chain head.
           const cursorLedger = Number(BigInt(res.cursor.split('-')[0]) >> 32n);
-          if (cursorLedger >= latest.sequence) break;
+          if (cursorLedger >= latestSeq) break;
           cursor = res.cursor;
         } catch {
           break;
@@ -239,6 +277,7 @@ export class WalletClient {
     if (!StrKey.isValidContract(walletAddress)) throw new WalletError('Invalid wallet address', 'INVALID_ADDRESS');
     if (!StrKey.isValidContract(contractId)) throw new WalletError('Invalid contract address', 'INVALID_ADDRESS');
 
+    const errorHint: 'wallet' | 'policy' = contractId === this.policyContractId ? 'policy' : 'wallet';
     const contract = new Contract(contractId);
     const source = await this.server.getAccount(sponsorPublicKey);
 
@@ -249,14 +288,14 @@ export class WalletClient {
 
     const sim = await this.server.simulateTransaction(tx);
     if (rpc.Api.isSimulationError(sim)) {
-      throw new WalletError(`Simulation of ${method} failed: ${sim.error}`, 'SIMULATION_FAILED');
+      throw parseSorobanError(sim.error, errorHint);
     }
     if (!rpc.Api.isSimulationSuccess(sim) || !sim.result) {
       throw new WalletError(`Simulation of ${method} returned no result`, 'SIMULATION_FAILED');
     }
 
-    const latest = await this.server.getLatestLedger();
-    const validUntilLedger = latest.sequence + 60; // ≈ 5 minutes
+    const latestSeq = sim.latestLedger ?? (await this.getLatestLedgerSequence());
+    const validUntilLedger = Number(latestSeq) + 60; // ≈ 5 minutes
 
     const signedAuth = await Promise.all(
       sim.result.auth.map((entry) => {
@@ -276,7 +315,7 @@ export class WalletClient {
 
     const sim2 = await this.server.simulateTransaction(rebuilt);
     if (rpc.Api.isSimulationError(sim2)) {
-      throw new WalletError(`Passkey authorisation rejected by contract: ${sim2.error}`, 'AUTH_REJECTED');
+      throw parseSorobanError(sim2.error, errorHint);
     }
     const assembled = rpc.assembleTransaction(rebuilt, sim2).build();
     return assembled.toXDR();
@@ -333,6 +372,7 @@ export class WalletClient {
       const retval = await this.simulateRaw(
         policyId,
         'get_spend_limit',
+        'policy',
         new Address(walletAddress).toScVal(),
         new Address(tokenAddress).toScVal()
       );
@@ -362,10 +402,93 @@ export class WalletClient {
       const retval = await this.simulateRaw(
         policyId,
         'is_guardian',
+        'policy',
         new Address(walletAddress).toScVal(),
         new Address(guardianAddress).toScVal()
       );
       return Boolean(scValToNative(retval));
+    } catch {
+      return false;
+    }
+  }
+
+  /** Return all registered recovery guardian addresses for a wallet. */
+  public async getGuardians(walletAddress: string, policyContractId?: string): Promise<string[]> {
+    const policyId = policyContractId ?? this.policyContractId;
+    if (!policyId) throw new WalletError('Policy contract ID not configured', 'CONFIG_ERROR');
+    try {
+      const list = await this.simulateRead<unknown[]>(
+        policyId,
+        'get_guardians',
+        'policy',
+        new Address(walletAddress).toScVal()
+      );
+      return Array.isArray(list) ? list.map((g) => String(g)) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  /** Read the wallet's configured recovery approval threshold. */
+  public async getRecoveryThreshold(walletAddress: string, policyContractId?: string): Promise<number> {
+    const policyId = policyContractId ?? this.policyContractId;
+    if (!policyId) throw new WalletError('Policy contract ID not configured', 'CONFIG_ERROR');
+    const val = await this.simulateRead<number>(
+      policyId,
+      'get_recovery_threshold',
+      'policy',
+      new Address(walletAddress).toScVal()
+    );
+    return Number(val);
+  }
+
+  /** Read the wallet's configured recovery timelock in seconds. */
+  public async getRecoveryTimelock(walletAddress: string, policyContractId?: string): Promise<bigint> {
+    const policyId = policyContractId ?? this.policyContractId;
+    if (!policyId) throw new WalletError('Policy contract ID not configured', 'CONFIG_ERROR');
+    const val = await this.simulateRead<bigint | number>(
+      policyId,
+      'get_recovery_timelock',
+      'policy',
+      new Address(walletAddress).toScVal()
+    );
+    return BigInt(val);
+  }
+
+  /** Check whether per-wallet allow-list enforcement is enabled. */
+  public async isAllowListEnabled(walletAddress: string, policyContractId?: string): Promise<boolean> {
+    const policyId = policyContractId ?? this.policyContractId;
+    if (!policyId) throw new WalletError('Policy contract ID not configured', 'CONFIG_ERROR');
+    try {
+      const val = await this.simulateRead<boolean>(
+        policyId,
+        'is_allow_list_enabled',
+        'policy',
+        new Address(walletAddress).toScVal()
+      );
+      return Boolean(val);
+    } catch {
+      return false;
+    }
+  }
+
+  /** Check whether a target contract is allow-listed for a wallet. */
+  public async isAllowListed(
+    walletAddress: string,
+    targetAddress: string,
+    policyContractId?: string
+  ): Promise<boolean> {
+    const policyId = policyContractId ?? this.policyContractId;
+    if (!policyId) throw new WalletError('Policy contract ID not configured', 'CONFIG_ERROR');
+    try {
+      const val = await this.simulateRead<boolean>(
+        policyId,
+        'is_allow_listed',
+        'policy',
+        new Address(walletAddress).toScVal(),
+        new Address(targetAddress).toScVal()
+      );
+      return Boolean(val);
     } catch {
       return false;
     }
@@ -383,6 +506,7 @@ export class WalletClient {
       const retval = await this.simulateRaw(
         policyId,
         'get_recovery_status',
+        'policy',
         new Address(walletAddress).toScVal(),
         nativeToScVal(proposalId, { type: 'u64' })
       );
