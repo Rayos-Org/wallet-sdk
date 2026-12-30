@@ -1,4 +1,4 @@
-﻿name: "CD · Publish @rayos/wallet-sdk to npm"
+name: "CD · Publish @rayos/wallet-sdk to npm"
 
 on:
   push:
@@ -36,17 +36,17 @@ jobs:
             echo "enabled=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         if: steps.gate.outputs.enabled == 'true'
         with:
           fetch-depth: 0
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         if: steps.gate.outputs.enabled == 'true'
         with:
           version: 11
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         if: steps.gate.outputs.enabled == 'true'
         with:
           node-version: 24
@@ -70,7 +70,7 @@ jobs:
 
       - name: Create Release Pull Request or Publish to npm
         if: steps.gate.outputs.enabled == 'true'
-        uses: changesets/action@v1
+        uses: changesets/action@v2
         with:
           publish: pnpm run release
           title: "chore: version packages"
