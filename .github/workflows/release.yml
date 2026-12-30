@@ -3,6 +3,12 @@
 on:
   push:
     branches: [main]
+    paths:
+      - "src/**"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "tsup.config.*"
+      - ".changeset/**"
   workflow_dispatch:
 
 concurrency: ${{ github.workflow }}-${{ github.ref }}
@@ -54,6 +60,17 @@ jobs:
       - name: Install dependencies
         if: steps.gate.outputs.enabled == 'true'
         run: pnpm install --frozen-lockfile
+
+      - name: Verify npm authentication & publish scope
+        if: steps.gate.outputs.enabled == 'true'
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          NPM_USER=$(npm whoami --registry=https://registry.npmjs.org 2>&1) || {
+            echo "::error::NPM_TOKEN authentication failed ($NPM_USER). Set a valid npm Granular Access Token (Read & Write on @rayos/wallet-sdk, Bypass 2FA enabled) or configure npm Trusted Publishing (OIDC)."
+            exit 1
+          }
+          echo "Authenticated to npm registry as: $NPM_USER"
 
       - name: Create Release Pull Request or Publish to npm
         if: steps.gate.outputs.enabled == 'true'
