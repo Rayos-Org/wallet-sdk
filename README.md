@@ -42,7 +42,7 @@ wallet-contracts  ──generates──►  wallet-sdk  ──used by──►  
 | **`wallet-sdk`** (this repo) | TypeScript SDK — wraps contracts + passkeys + relay |
 | [`relay-backend`](https://github.com/Rayos-Org/relay-backend) | Fee-sponsorship relay service |
 | [`web-dashboard`](https://github.com/Rayos-Org/web-dashboard) | Consumer web app using this SDK |
-| [`mobile-app`](https://github.com/Rayos-Org/mobile-app) | Consumer mobile app using this SDK |
+| [`mobile-app`](https://github.com/Rayos-Org/mobile-app) | Consumer mobile app *(Experimental / Alpha — Frozen pending SDK v0.3.0 parity)* |
 
 ---
 
@@ -66,8 +66,9 @@ import { WalletSdk } from '@rayos/wallet-sdk';
 const sdk = new WalletSdk({
   networkPassphrase: 'Test SDF Network ; September 2015',
   rpcUrl: 'https://soroban-testnet.stellar.org',
-  relayUrl: 'https://relay.your-org.dev/api',
-  factoryContractId: 'CCCAMWJOF7IYTVCU7SR6HFTNH5XRMDMWPYN464NY5BCKUPMUM64RZ5CH',
+  relayUrl: 'https://rayos-relay-backend.onrender.com/api',
+  factoryContractId: 'CCO7K4BCHDU2U2VBTHA3WWICUAWWO76SNJMFSVFT2GDRWOZ2RRIMATH7',
+  policyContractId: 'CBF5XN5B6TZ4ZKWGOAZZMA3SZDE3BAY6Z35VZCMYG75XZ7DZ4XK36JYA',
   rpId: 'your-app.com',
 });
 
@@ -77,7 +78,7 @@ const credential = await sdk.registerPasskey(options);
 
 // 2. Deploy the wallet contract — the relay's sponsor account pays
 const salt = crypto.getRandomValues(new Uint8Array(32));
-const { address, txHash } = await sdk.deployWallet({ salt, credential });
+const { address, txHash } = await sdk.deployWallet(credential, salt);
 
 // 3. Read on-chain state (Soroban RPC, no relay involved)
 const state = await sdk.getWalletState(address); // { address, exists, signers, balance }
@@ -92,7 +93,17 @@ const res = await sdk.transfer({
 });
 console.log(res.txHash, res.status); // real testnet hash
 
-// 5. History from contract events
+// 5. On-chain spend limits, allow-lists, and guardians (PolicyContract v2.1)
+await sdk.setSpendLimit({
+  walletAddress: address,
+  tokenAddress: 'CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC',
+  amount: 1_000_000_000n,
+  windowSecs: 86_400n,
+  credentialId: credential.id,
+});
+const guardians = await sdk.getGuardians(address);
+
+// 6. History from contract events
 const transfers = await sdk.getRecentTransfers(address, 25);
 ```
 
@@ -122,8 +133,8 @@ on the browser default.
 
 Before using or developing the SDK, ensure you have:
 
-- **Node.js ≥ 20 LTS** (or `24.x LTS`)
-- **pnpm ≥ 9** — `npm install -g pnpm`
+- **Node.js ≥ 22.13 LTS** (or `24.x LTS`)
+- **pnpm ≥ 11** — `corepack enable`
 - **Stellar CLI** — for regenerating contract bindings
 - A browser supporting **WebAuthn / Passkeys**
 
