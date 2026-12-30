@@ -209,7 +209,7 @@ importers:
     dependencies:
       '@simplewebauthn/browser':
         specifier: ^14.0.0
-        version: 14.0.0
+        version: 14.2.0
       '@stellar/stellar-sdk':
         specifier: ^17.5.0
         version: 17.5.0(debug@4.4.3)
@@ -886,8 +886,8 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@simplewebauthn/browser@14.0.0':
-    resolution: {integrity: sha512-1odWVqeEBTl7lJ9zMKLEsmTlnyrDO5iRcTvfMKKk1WThUnp/i8JJdffdj2icP+tty159s4PgwE3BiMoEW9NFow==}
+  '@simplewebauthn/browser@14.2.0':
+    resolution: {integrity: sha512-NQlI3PqGBCJ6HN/VdEltGWr4fqPawbDftgULgMJKd9H84rcJ/I7u11zXjCz7hBHf3/RlhOhXIeuPJo7jbJhu7w==}
 
   '@stellar/js-xdr@5.0.0':
     resolution: {integrity: sha512-HBDNKnxr+ecdaEmbZ0mcKkirOF8tXXEbWSw34P3wT40Tn3g+u+cCH17xAWZymzscq8cojHB8340pR8QNVaD32w==}
@@ -2411,7 +2411,7 @@ snapshots:
   '@rollup/rollup-win32-x64-msvc@4.63.1':
     optional: true
 
-  '@simplewebauthn/browser@14.0.0': {}
+  '@simplewebauthn/browser@14.2.0': {}
 
   '@stellar/js-xdr@5.0.0': {}
 
