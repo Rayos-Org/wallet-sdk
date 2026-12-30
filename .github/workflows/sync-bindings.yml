@@ -1,4 +1,4 @@
-﻿name: "CD · Sync Soroban Contract Bindings"
+name: "CD · Sync Soroban Contract Bindings"
 
 on:
   schedule:
@@ -14,7 +14,7 @@ jobs:
     name: Regenerate TypeScript Bindings & Open PR
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
