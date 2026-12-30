@@ -14,23 +14,23 @@
     "sdk",
     "web3"
   ],
-  "description": "TypeScript SDK for Guardian Wallet \u2014 passkey-secured smart wallets on Stellar",
+  "description": "TypeScript SDK for Guardian Wallet — passkey-secured smart wallets on Stellar",
   "dependencies": {
-    "zod": "^4.5.4",
     "@simplewebauthn/browser": "^14.0.0",
-    "@stellar/stellar-sdk": "^17.5.0"
+    "@stellar/stellar-sdk": "^17.5.0",
+    "zod": "^4.6.7"
   },
   "main": "./dist/index.cjs",
   "devDependencies": {
     "@changesets/cli": "^3.0.2",
     "@eslint/js": "^10.0.1",
-    "jsdom": "^30.0.1",
-    "vitest": "^5.0.0",
-    "tsup": "^8.5.1",
     "@types/node": "^26.4.1",
     "eslint": "^10.10.0",
+    "jsdom": "^30.0.1",
+    "tsup": "^8.5.1",
+    "typescript": "^5.6.2",
     "typescript-eslint": "^8.69.0",
-    "typescript": "^5.6.2"
+    "vitest": "^5.1.2"
   },
   "files": [
     "dist",
