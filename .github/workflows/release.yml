@@ -3,13 +3,15 @@
 on:
   push:
     branches: [main]
+  workflow_dispatch:
 
 concurrency: ${{ github.workflow }}-${{ github.ref }}
 
-# Required for changesets to push branches and open PRs
+# Required for changesets to push branches/open PRs and npm provenance/OIDC
 permissions:
   contents: write
   pull-requests: write
+  id-token: write
 
 jobs:
   release:
@@ -21,9 +23,9 @@ jobs:
           # Full history needed for changesets to detect changes
           fetch-depth: 0
 
-      - uses: pnpm/action-setup@v3
+      - uses: pnpm/action-setup@v4
         with:
-          version: 9
+          version: 11
 
       - uses: actions/setup-node@v4
         with:
@@ -31,8 +33,17 @@ jobs:
           cache: pnpm
           registry-url: https://registry.npmjs.org
 
+      - name: Verify npm publish credentials
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -z "$NPM_TOKEN" ]; then
+            echo "::error::NPM_TOKEN Actions secret is empty. Sign in to npmjs.org as maintainer 'iamsouvik', mint a Granular Access Token with Read+Write for @rayos/wallet-sdk (Bypass 2FA enabled), and set it via: gh secret set NPM_TOKEN --repo Rayos-Org/wallet-sdk --body <token>"
+            exit 1
+          fi
+
       - name: Install dependencies
-        run: pnpm install
+        run: pnpm install --frozen-lockfile
 
       - name: Create Release Pull Request or Publish to npm
         uses: changesets/action@v1

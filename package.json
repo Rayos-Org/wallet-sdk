@@ -52,6 +52,9 @@
   "author": "Rayos Org",
   "homepage": "https://github.com/Rayos-Org/wallet-sdk#readme",
   "name": "@rayos/wallet-sdk",
+  "publishConfig": {
+    "access": "public"
+  },
   "repository": {
     "type": "git",
     "url": "https://github.com/Rayos-Org/wallet-sdk.git"
