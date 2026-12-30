@@ -1,4 +1,4 @@
-﻿name: Release
+﻿name: "CD · Publish @rayos/wallet-sdk to npm"
 
 on:
   push:
@@ -15,37 +15,48 @@ permissions:
 
 jobs:
   release:
-    name: Release
+    name: Release (Changeset PR / npm Publish)
     runs-on: ubuntu-latest
     steps:
+      - name: Check npm publish token
+        id: gate
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -z "$NPM_TOKEN" ]; then
+            if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+              echo "::error::NPM_TOKEN Actions secret is empty. Set a valid Granular Access Token via: gh secret set NPM_TOKEN --repo Rayos-Org/wallet-sdk --body <token>"
+              exit 1
+            fi
+            echo "::warning::NPM_TOKEN secret is not set — skipping automatic npm publish on push."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: actions/checkout@v4
+        if: steps.gate.outputs.enabled == 'true'
         with:
-          # Full history needed for changesets to detect changes
           fetch-depth: 0
 
       - uses: pnpm/action-setup@v4
+        if: steps.gate.outputs.enabled == 'true'
         with:
           version: 11
 
       - uses: actions/setup-node@v4
+        if: steps.gate.outputs.enabled == 'true'
         with:
           node-version: 24
           cache: pnpm
           registry-url: https://registry.npmjs.org
 
-      - name: Verify npm publish credentials
-        env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: |
-          if [ -z "$NPM_TOKEN" ]; then
-            echo "::error::NPM_TOKEN Actions secret is empty. Sign in to npmjs.org as maintainer 'iamsouvik', mint a Granular Access Token with Read+Write for @rayos/wallet-sdk (Bypass 2FA enabled), and set it via: gh secret set NPM_TOKEN --repo Rayos-Org/wallet-sdk --body <token>"
-            exit 1
-          fi
-
       - name: Install dependencies
+        if: steps.gate.outputs.enabled == 'true'
         run: pnpm install --frozen-lockfile
 
       - name: Create Release Pull Request or Publish to npm
+        if: steps.gate.outputs.enabled == 'true'
         uses: changesets/action@v1
         with:
           publish: pnpm run release

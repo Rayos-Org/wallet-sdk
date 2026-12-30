@@ -1,26 +1,26 @@
-﻿name: Sync Contract Bindings
+﻿name: "CD · Sync Soroban Contract Bindings"
 
 on:
   schedule:
     - cron: '0 2 * * *' # Nightly at 2am UTC
-  workflow_dispatch: # Allow manual trigger
+  workflow_dispatch:
 
-# Required to push branches and open PRs
 permissions:
   contents: write
   pull-requests: write
 
 jobs:
   sync:
+    name: Regenerate TypeScript Bindings & Open PR
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - uses: pnpm/action-setup@v3
+      - uses: pnpm/action-setup@v4
         with:
-          version: 9
+          version: 11
 
       - uses: actions/setup-node@v4
         with:
@@ -28,11 +28,10 @@ jobs:
           cache: pnpm
 
       - name: Install dependencies
-        run: pnpm install
+        run: pnpm install --frozen-lockfile
 
       - name: Install Stellar CLI
         run: |
-          # Install Stellar CLI via cargo (most reliable on ubuntu-latest)
           wget -q https://github.com/stellar/stellar-cli/releases/latest/download/stellar-cli-$(uname -m)-unknown-linux-gnu.tar.gz -O stellar-cli.tar.gz || \
           curl -sSL https://raw.githubusercontent.com/stellar/stellar-cli/main/install.sh | bash
           echo "$HOME/.cargo/bin" >> $GITHUB_PATH
@@ -46,7 +45,7 @@ jobs:
           NETWORK: testnet
         run: |
           if [ -z "$WALLET_CONTRACT_ADDRESS" ]; then
-            echo "Secrets not set. Skipping."
+            echo "Contract address secrets not set. Skipping."
             exit 0
           fi
           bash scripts/regenerate-bindings.sh

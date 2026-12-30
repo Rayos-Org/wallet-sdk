@@ -1,17 +1,22 @@
-name: CI
+name: "CI · Wallet SDK (Lint, Typecheck, Test & Build)"
 
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
-  workflow_dispatch: # Allow manual trigger from GitHub UI
+  workflow_dispatch:
+
+concurrency:
+  group: sdk-ci-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
   build:
+    name: Integration (Lint, Typecheck, Vitest & Build)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -28,7 +33,7 @@ jobs:
           cache: 'pnpm'
 
       - name: Install dependencies
-        run: pnpm install
+        run: pnpm install --frozen-lockfile
 
       - name: Lint
         run: pnpm lint
@@ -41,3 +46,6 @@ jobs:
 
       - name: Build
         run: pnpm build
+
+      - name: Check outdated dependencies (informational)
+        run: pnpm outdated || true
