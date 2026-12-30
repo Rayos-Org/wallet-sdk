@@ -1,4 +1,4 @@
-﻿name: "CD · Sync Soroban Contract Bindings"
+name: "CD · Sync Soroban Contract Bindings"
 
 on:
   schedule:
@@ -14,15 +14,15 @@ jobs:
     name: Regenerate TypeScript Bindings & Open PR
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 11
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: pnpm
@@ -61,7 +61,7 @@ jobs:
 
       - name: Open PR if bindings changed
         if: steps.diff.outputs.changed == 'true'
-        uses: peter-evans/create-pull-request@v6
+        uses: peter-evans/create-pull-request@v8
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           commit-message: 'chore: sync contract bindings from wallet-contracts'
