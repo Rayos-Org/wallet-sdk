@@ -29,7 +29,7 @@ async function softwareAuthenticator(credentialId: Uint8Array) {
   const raw = new Uint8Array(await webcrypto.subtle.exportKey('raw', key.publicKey)); // 0x04||x||y
   expect(raw).toHaveLength(65);
 
-  const rpIdHash = new Uint8Array(await webcrypto.subtle.digest('SHA-256', utf8Encode('localhost')));
+  const rpIdHash = new Uint8Array(await webcrypto.subtle.digest('SHA-256', new Uint8Array(utf8Encode('localhost'))));
   const provider: PasskeyProvider = {
     createCredential: async () => {
       throw new Error('not used');
@@ -42,7 +42,7 @@ async function softwareAuthenticator(credentialId: Uint8Array) {
       const authenticatorData = new Uint8Array(37);
       authenticatorData.set(rpIdHash, 0);
       authenticatorData[32] = 0x05;
-      const cdjHash = new Uint8Array(await webcrypto.subtle.digest('SHA-256', clientDataJSON));
+      const cdjHash = new Uint8Array(await webcrypto.subtle.digest('SHA-256', new Uint8Array(clientDataJSON)));
       const message = new Uint8Array([...authenticatorData, ...cdjHash]);
       // WebCrypto returns raw r||s (64 bytes); browsers return DER — the SDK accepts both.
       const sig = new Uint8Array(await webcrypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key.privateKey, message));

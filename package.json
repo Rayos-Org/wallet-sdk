@@ -24,7 +24,7 @@
   "devDependencies": {
     "@changesets/cli": "^3.0.2",
     "@eslint/js": "^10.0.1",
-    "@types/node": "^26.4.1",
+    "@types/node": "^26.6.12",
     "eslint": "^10.10.0",
     "jsdom": "^30.0.1",
     "tsup": "^8.5.1",
